@@ -36,7 +36,7 @@ export type WikiData = {
 
 type NodeLike = { id: string; data: CollectionData };
 
-// cache ตาม project.rev — rev ไม่เปลี่ยน = ข้อมูลชุดเดิม (overlay poll ทุก 3 วิ ไม่ต้อง regen)
+// cache ตาม project.rev — rev ไม่เปลี่ยน = ข้อมูลชุดเดิม (SSE trigger/poll fallback ไม่ต้อง regen)
 const g = globalThis as { __mongomodelWikiCache?: Map<string, { rev: number; data: WikiData }> };
 type EdgeLike = {
   id?: string;

@@ -6,6 +6,7 @@
 
 import { promises as fs } from "fs";
 import path from "path";
+import type { ProjectBrain } from "./brain";
 import type { Workflow } from "./workflow";
 
 export type StoredDiagram = { nodes: unknown[]; edges: unknown[] };
@@ -14,6 +15,7 @@ export type ProjectData = {
   cur: string;
   diagrams: Record<string, StoredDiagram>;
   workflows?: Record<string, Workflow>;
+  brain?: ProjectBrain;
 };
 export type StoredProject = ProjectData & { rev: number; updatedAt: string };
 export type Workspace = { rev: number; projects: Record<string, StoredProject> };
@@ -131,6 +133,18 @@ export async function listRevisions(): Promise<{ rev: number; file: string; save
 }
 
 /** ย้อนทั้ง workspace กลับไปที่ snapshot หนึ่ง (ตัวปัจจุบันถูก snapshot ไว้ก่อนเสมอ) */
+export function advanceRestoredProjectRevisions(
+  restored: Workspace,
+  current: Workspace,
+  updatedAt: string,
+): void {
+  for (const [name, project] of Object.entries(restored.projects)) {
+    const previous = Object.hasOwn(current.projects, name) ? current.projects[name] : undefined;
+    project.rev = Math.max(project.rev ?? 0, previous?.rev ?? 0) + 1;
+    project.updatedAt = updatedAt;
+  }
+}
+
 export function restoreRevision(rev: number): Promise<{ rev: number; projects: string[] }> {
   return enqueue(async () => {
     const raw = await fs.readFile(
@@ -139,6 +153,9 @@ export function restoreRevision(rev: number): Promise<{ rev: number; projects: s
     );
     const ws = JSON.parse(raw) as Workspace;
     const cur = await getWorkspace();
+    const restoredAt = new Date().toISOString();
+    // project rev ต้องเดินหน้าเสมอ มิฉะนั้น UI/agent ที่ถือ rev ใหม่กว่าจะไม่เห็นการ restore
+    advanceRestoredProjectRevisions(ws, cur, restoredAt);
     ws.rev = cur.rev + 1; // เดินหน้าต่อจากของปัจจุบัน ไม่ย้อน rev (กัน client cache ค้าง)
     await writeFile(ws);
     return { rev: ws.rev, projects: Object.keys(ws.projects) };
@@ -254,6 +271,7 @@ export type ProjectSummary = {
   diagrams: number;
   collections: number;
   workflows: number;
+  brainEntries: number;
 };
 
 export async function listProjects(): Promise<{ rev: number; projects: ProjectSummary[] }> {
@@ -265,6 +283,7 @@ export async function listProjects(): Promise<{ rev: number; projects: ProjectSu
     diagrams: p.tabs.length,
     collections: Object.values(p.diagrams).reduce((n, d) => n + d.nodes.length, 0),
     workflows: Object.keys(p.workflows ?? {}).length,
+    brainEntries: p.brain?.entries.length ?? 0,
   }));
   projects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return { rev: ws.rev, projects };
@@ -280,7 +299,7 @@ export class RevConflictError extends Error {
 
 /**
  * บันทึก project ทั้งก้อน + เพิ่ม rev (ทั้ง project และ workspace) — auto save ฝั่ง server
- * ส่ง expectedRev มาด้วยเพื่อกัน lost update: UI autosave 400ms/poll fallback 1 วิ และ AI แก้ผ่าน MCP
+ * ส่ง expectedRev มาด้วยเพื่อกัน lost update: UI autosave 400ms/SSE + poll fallback และ AI แก้ผ่าน MCP
  * พร้อมกันได้ ใครเขียนช้ากว่าจะทับงานอีกฝั่งหายเงียบถ้าไม่เช็ค
  */
 export function saveProject(name: string, data: ProjectData, expectedRev?: number): Promise<number> {
@@ -297,6 +316,8 @@ export function saveProject(name: string, data: ProjectData, expectedRev?: numbe
       ...data,
       // Designer รุ่นเดิมส่งเฉพาะ diagrams — ห้ามทำ workflows ที่ MCP/UI อีกหน้าสร้างไว้หาย
       workflows: data.workflows ?? prev?.workflows ?? {},
+      // shared brain แก้ผ่าน MCP; REST/UI รุ่นเดิมไม่ส่ง field นี้จึงต้องรักษาของเดิมไว้
+      brain: data.brain ?? prev?.brain ?? { entries: [] },
     });
     ws.rev += 1;
     await writeFile(ws);
@@ -316,6 +337,7 @@ export function createProject(name: string): Promise<void> {
       cur: id,
       diagrams: { [id]: { nodes: [], edges: [] } },
       workflows: {},
+      brain: { entries: [] },
     });
     ws.rev += 1;
     await writeFile(ws);

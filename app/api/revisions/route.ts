@@ -4,15 +4,20 @@
 // endpoint ไม่มี auth เหมือนตัวอื่น — ผูกอยู่กับ 127.0.0.1 เท่านั้น (ดู docker-compose)
 
 import { listRevisions, restoreRevision } from "../../store";
+import { httpSecurityError } from "../../http-security";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const securityError = httpSecurityError(req);
+  if (securityError) return securityError;
   const revs = await listRevisions();
   return Response.json({ revisions: revs.map(({ rev, savedAt }) => ({ rev, savedAt })) });
 }
 
 export async function POST(req: Request) {
+  const securityError = httpSecurityError(req, { requireJson: true });
+  if (securityError) return securityError;
   let body: unknown;
   try {
     body = await req.json();

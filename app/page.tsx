@@ -2163,7 +2163,8 @@ function Designer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // แท็บใน browser เดียวกันใช้ storage signal ให้ sync ทันที; poll 1 วิเป็น fallback สำหรับคนละ browser/AI
+  // แท็บใน browser เดียวกันใช้ storage signal; SSE แจ้ง browser/AI ข้าม process ภายใน ~250ms
+  // poll 15 วิยังคงเป็น fallback เมื่อ proxy/browser ตัด stream
   useEffect(() => {
     const check = () => {
       if (!serverOn.current || knownRev.current === null) return;
@@ -2228,13 +2229,22 @@ function Designer({
       if (e.key === `mongomodel:server-rev:${project}`) check();
     };
     window.addEventListener("storage", onStorage);
-    const t = setInterval(check, 1000);
+    const cursor = knownRev.current;
+    const events = offline
+      ? null
+      : new EventSource(
+          `/api/projects/${encodeURIComponent(project)}/events${cursor === null ? "" : `?rev=${cursor}`}`,
+        );
+    events?.addEventListener("project", check);
+    events?.addEventListener("deleted", check);
+    const t = setInterval(check, 15_000);
     return () => {
       clearInterval(t);
+      events?.close();
       window.removeEventListener("storage", onStorage);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project]);
+  }, [project, offline]);
 
   // บันทึก index เมื่อ tabs/cur เปลี่ยน — defer 1 tick เพราะ trySave แตะ setSaveError
   useEffect(() => {
@@ -4231,6 +4241,7 @@ type ProjectSummary = {
   diagrams: number;
   collections: number;
   workflows: number;
+  brainEntries?: number;
 };
 
 function ProjectHome({
@@ -4400,7 +4411,7 @@ function ProjectHome({
         {/* บอก scope ของแอปให้ผู้ใช้ใหม่รู้ก่อนกดสร้าง — ไม่ต้องเดาว่าแอปทำอะไรได้ */}
         <div className="mb-6 text-xs leading-relaxed text-slate-500">
           ลากวาง collection + relation หรือสร้าง 🔀 Workflow ขั้นตอนงาน → 🩺 ตรวจ → ⚙️ สร้างโค้ด/เอกสาร
-          — ให้คนและ vibe coding อ่านบริบทเดียวกันผ่าน MCP
+          — ให้คนและ AI ทุก model อ่านบริบท + Shared Brain ชุดเดียวกันผ่าน MCP แบบ real-time
         </div>
 
         {offline ? (
@@ -4489,7 +4500,7 @@ function ProjectHome({
                       <button className="flex-1 text-left" onClick={() => onOpen(p.name)}>
                         <div className="font-medium text-slate-100">{p.name}</div>
                         <div className="text-xs text-slate-500">
-                          {p.diagrams} diagram · {p.collections} collection · {p.workflows ?? 0} workflow · แก้ล่าสุด{" "}
+                          {p.diagrams} diagram · {p.collections} collection · {p.workflows ?? 0} workflow · {p.brainEntries ?? 0} memory · แก้ล่าสุด{" "}
                           {new Date(p.updatedAt).toLocaleString("th-TH")}
                         </div>
                       </button>
@@ -4552,7 +4563,7 @@ function ProjectHome({
 // ---------- ตัวแอป: หน้าเลือกโปรเจกต์ ↔ designer + wiki ข้างกันในหน้าเดียวกัน ----------
 
 // wiki แบบ Obsidian — panel = แผงข้าง canvas, overlay = เต็มจอ (หน้าเลือกโปรเจกต์)
-// poll ทุก 3 วิให้เนื้อหาตามการแก้ diagram เสมอ (canvas autosave ขึ้น server อยู่แล้ว)
+// SSE ทำให้เนื้อหาตาม diagram ทันที; poll ช้าเป็น fallback เมื่อ stream หลุด
 function WikiOverlay({
   project,
   panel,
@@ -4582,9 +4593,13 @@ function WikiOverlay({
       }
     };
     void load();
-    const iv = setInterval(() => void load(), 3000);
+    const events = new EventSource(`/api/projects/${encodeURIComponent(project)}/events`);
+    events.addEventListener("project", load);
+    events.addEventListener("deleted", load);
+    const iv = setInterval(() => void load(), 15_000);
     return () => {
       alive = false;
+      events.close();
       clearInterval(iv);
     };
   }, [project]);
