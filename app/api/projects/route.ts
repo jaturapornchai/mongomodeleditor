@@ -3,10 +3,13 @@
 // POST { name } → สร้าง project ว่าง (ชื่อซ้ำ = 409)
 
 import { listProjects, createProject, validProjectName } from "../../store";
+import { httpSecurityError } from "../../http-security";
 
 export const runtime = "nodejs";
 
 export async function GET(req: Request) {
+  const securityError = httpSecurityError(req);
+  if (securityError) return securityError;
   const result = await listProjects();
   // conditional: workspace rev เดิม = ไม่ต้องส่งข้อมูล (หน้าโปรเจกต์ poll ทุก 5 วิ)
   const rawRev = new URL(req.url).searchParams.get("rev");
@@ -17,6 +20,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const securityError = httpSecurityError(req, { requireJson: true });
+  if (securityError) return securityError;
   let body: unknown;
   try {
     body = await req.json();

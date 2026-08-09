@@ -5,6 +5,7 @@ import {
   type StoredProject,
 } from "../../../../store";
 import { workflowInputError, type Workflow } from "../../../../workflow";
+import { httpSecurityError } from "../../../../http-security";
 
 export const runtime = "nodejs";
 
@@ -67,6 +68,8 @@ const conflictResponse = (error: unknown) =>
     : null;
 
 export async function GET(req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(req);
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   const p = await getProject(decodeURIComponent(name));
   if (!p) return Response.json({ error: "[PROJECT_NOT_FOUND] ไม่พบ project" }, { status: 404 });
@@ -81,6 +84,8 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 export async function POST(req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(req, { requireJson: true });
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   const body = await parseBody(req);
   if (!body) return Response.json({ error: "[INVALID_JSON] body ต้องเป็น JSON object" }, { status: 400 });
@@ -110,6 +115,8 @@ export async function POST(req: Request, ctx: Ctx) {
 }
 
 export async function PUT(req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(req, { requireJson: true });
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   const body = await parseBody(req);
   if (!body) return Response.json({ error: "[INVALID_JSON] body ต้องเป็น JSON object" }, { status: 400 });
@@ -139,6 +146,8 @@ export async function PUT(req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(req, { requireJson: true });
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   const body = await parseBody(req);
   if (!body || typeof body.id !== "string")

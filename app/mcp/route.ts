@@ -4,6 +4,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { httpSecurityError } from "../http-security";
 import { createServer } from "./server";
 
 export const runtime = "nodejs";
@@ -25,22 +26,9 @@ const checkin = async (server: McpServer): Promise<void> => {
 };
 
 async function handle(req: Request): Promise<Response> {
-  // endpoint นี้ไม่มี auth — กัน blind CSRF จากเว็บที่ผู้ใช้เปิดค้าง: เบราว์เซอร์แนบ Origin เสมอ
-  // มี Origin แต่ host ไม่ตรงปลายทาง → 403; ไม่มี Origin = MCP client ปกติ ปล่อยผ่าน (ห้ามเข้มกว่านี้)
-  const origin = req.headers.get("origin");
-  if (origin !== null) {
-    let originHost: string | null = null;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      // Origin เพี้ยน/เป็น "null" (opaque origin ของ sandbox) → ไม่ผ่าน
-    }
-    if (originHost === null || originHost !== req.headers.get("host")) {
-      return new Response(`[FORBIDDEN_ORIGIN] ปฏิเสธ request ข้าม origin (${origin})`, {
-        status: 403,
-      });
-    }
-  }
+  // ไม่มี Origin = MCP client ปกติ; Host ยังต้องเป็น loopback เพื่อกัน DNS rebinding
+  const securityError = httpSecurityError(req);
+  if (securityError) return securityError;
   const server = checkout(); // sync — 2 request ขนานได้คนละ instance แน่นอน (ไม่ cross-talk)
   try {
     const transport = new WebStandardStreamableHTTPServerTransport({

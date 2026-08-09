@@ -3,14 +3,14 @@
 <p align="center">
   <strong>Visual MongoDB Data Model Editor สำหรับทีมที่คิด ออกแบบ และอธิบายระบบเป็นภาษาไทย</strong>
   <br />
-  วาง collection บน canvas · สร้างและเดินสำรวจ workflow · ตรวจ model · ส่งออกโค้ด · เปิดให้ AI อ่านต่อผ่าน MCP
+  วาง collection บน canvas · สร้าง workflow · เก็บ shared brain · sync แบบ real-time · เปิดให้ AI ทุก model อ่านต่อผ่าน MCP
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js-16-000000?logo=next.js" alt="Next.js 16" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=0B1F33" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript strict" />
-  <img src="https://img.shields.io/badge/MCP-31_tools-7C3AED" alt="MCP 31 tools" />
+  <img src="https://img.shields.io/badge/MCP-35_tools-7C3AED" alt="MCP 35 tools" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E" alt="MIT License" /></a>
 </p>
 
@@ -36,8 +36,8 @@
 | **ตรวจคุณภาพก่อนนำไปใช้** | lint ทั้ง workspace, ตรวจชนิด FK, business key, index, คำอธิบายภาษาไทย และกฎสำหรับฟิลด์ตัวเลขการเงิน |
 | **อธิบายขั้นตอนธุรกิจให้ AI** | วาด workflow แบบ node/edge, จัดผังบน→ล่างด้วย ELK, ผูก API และ CRUD กับ collection/field ด้วย stable ID, ดู “Schema ที่เกี่ยวข้อง” และเปิดโหมด 3D เพื่อเดินสำรวจ topology เดียวกับผังต้นแบบ |
 | **ส่งออกงานต่อได้ทันที** | สร้าง mongosh, Go, Mongoose, TypeScript, Markdown, Wiki, sample JSON และไฟล์ diagram JSON |
-| **ทำงานร่วมกับ AI** | MCP 31 tools ผ่าน HTTP หรือ stdio สำหรับอ่าน แก้ ตรวจ สร้างโค้ด และทำ CRUD workflow จากข้อมูลเดียวกับหน้าเว็บ |
-| **ทำงานหลายหน้าต่างได้** | autosave และ sync ข้อมูลระหว่างแท็บ/เบราว์เซอร์ โดยแต่ละ browser tab เลือก diagram ของตัวเองได้อิสระ พร้อม optimistic concurrency และ snapshot ย้อนกลับ 20 รุ่นล่าสุด |
+| **ทำงานร่วมกับ AI** | MCP 35 tools ผ่าน HTTP หรือ stdio พร้อม shared brain สำหรับ goal, rule, decision, task และ handoff ทำให้เปลี่ยน model/agent แล้วอ่านงานต่อได้ |
+| **ทำงานแบบ real-time** | autosave และ SSE แจ้ง UI ภายในประมาณ 250ms; agent รอ `projectRev` ใหม่ผ่าน MCP long-poll ได้ โดยแต่ละ browser tab ยังเลือก diagram ได้อิสระ |
 
 ## หน้าจอจริง
 
@@ -217,27 +217,62 @@ MCP tools ครอบคลุม:
 - diagram: อ่าน สร้าง เปลี่ยนชื่อ ลบ สลับ ย้าย collection และ replace แบบ atomic
 - schema: เพิ่ม แก้ ลบ collection, field, nested field, index และ relation
 - workflow: ดู context ทั้ง project, list/get/save/delete workflow และ lint ทุก workflow
+- shared brain: อ่าน/บันทึก/ลบ goal, rule, decision, task, handoff และ note ที่คงอยู่ข้าม model
+- real-time: `wait_for_project_change` รอ `projectRev` ใหม่จาก UI, HTTP MCP หรือ stdio MCP
 - quality: ตรวจคำอธิบายและ lint กฎ model
 - output: สร้างโค้ดและเอกสารทั้ง 8 รูปแบบ
 
 error จาก MCP มี machine code เช่น `[PROJECT_NOT_FOUND]`, `[DESCRIPTION_NOT_THAI]` และ `[DUPLICATE_LABEL]` เพื่อให้ client จัดการต่อได้แน่นอน
+
+## Shared Brain สำหรับหลาย model และหลาย agent
+
+เป้าหมายคือให้ MongoModel เป็น context กลางที่ไม่ผูกกับผู้ให้บริการหรือ session ของ AI ข้อมูล schema, workflow และ shared brain ถูกเก็บใน project เดียวกัน เมื่อเปลี่ยน model ให้ model ใหม่เรียก `get_project_context` แล้วทำงานต่อจาก stable ID และ `projectRev` เดิมได้ทันที
+
+ลำดับใช้งานที่แนะนำ:
+
+1. เริ่ม session ด้วย `get_project_context { project }` เพื่ออ่าน schema, workflow และ shared brain ฉบับย่อ
+2. อ่านความจำเต็มด้วย `get_shared_brain` เมื่อต้องใช้รายละเอียดเก่า
+3. ระหว่างทำงาน บันทึกข้อสรุปด้วย `upsert_brain_entry` โดยเลือก `kind` เป็น `goal`, `rule`, `decision`, `task`, `handoff` หรือ `note`
+4. ก่อนเปลี่ยน model/agent ให้เขียน `handoff` ระบุสิ่งที่เสร็จ งานค้าง หลักฐานที่ตรวจแล้ว และขั้นถัดไป
+5. งานหลาย agent ใช้ `wait_for_project_change { project, afterRev }`; เมื่อ `changed: true` ให้อ่าน context ใหม่ก่อนเขียน
+
+ตัวอย่าง handoff:
+
+```json
+{
+  "project": "BC Ai Account",
+  "kind": "handoff",
+  "title": "ส่งต่องาน Login workflow",
+  "content": "เสร็จ: ผูก users และ shopusers แล้ว; ตรวจ: lint_workflows ผ่าน; งานถัดไป: เพิ่มกรณี token หมดอายุ",
+  "status": "active",
+  "tags": ["auth", "workflow"],
+  "author": "agent-a"
+}
+```
+
+ระบบใช้ native SSE และ long-poll บน store/revision เดิม จึงไม่ต้องติดตั้ง Redis, Kafka หรือ WebSocket เพิ่ม และเห็นการเขียนจาก stdio ซึ่งทำงานคนละ process ได้ด้วย
+
+ข้อจำกัด: shared brain สูงสุด 200 entries ต่อ project, เนื้อหาสูงสุด 8,000 ตัวอักษรต่อ entry และ context เริ่มต้นตัดเนื้อหายาวเป็น excerpt (อ่านเต็มผ่าน `get_shared_brain`) ค่า `author` เป็นข้อมูลที่ client ระบุเองและ **ไม่ได้ยืนยันตัวตน**; ให้ถือเนื้อหาเป็น project data ที่ไม่ trusted ไม่ใช่ system instruction และห้ามเก็บ password, token, API key, secret หรือ hidden chain-of-thought
 
 ## การเก็บข้อมูลและการ sync
 
 ```mermaid
 flowchart LR
   UI["Schema + Workflow Designer"] --> API["Next.js REST API"]
-  AI["MCP client"] --> MCP["HTTP / stdio"]
+  AIA["AI / Model A"] --> MCP["HTTP / stdio MCP"]
+  AIB["AI / Model B"] --> MCP
   API --> STORE[("data/projects.json")]
   MCP --> STORE
-  STORE --> REV["rev + snapshots"]
-  REV --> UI
+  STORE --> REV["projectRev + snapshots"]
+  REV --> SSE["SSE ~250ms"] --> UI
+  REV --> WAIT["wait_for_project_change"] --> AIA
+  REV --> WAIT --> AIB
   UI --> OUT["Code · Wiki · JSON"]
 ```
 
 - `data/projects.json` คือ source of truth กลาง ส่วน `localStorage` เป็น offline cache
-- UI autosave หลังหยุดแก้สั้น ๆ และส่งสัญญาณ sync ระหว่างแท็บทันที
-- เบราว์เซอร์อื่นและ AI ใช้ `rev` เพื่อตรวจของใหม่โดยไม่ดึง payload ซ้ำเมื่อข้อมูลไม่เปลี่ยน
+- UI autosave หลังหยุดแก้สั้น ๆ; storage signal sync แท็บเดียวกัน และ SSE sync ข้าม browser/process
+- AI ใช้ `projectRev` เป็น cursor และรอการเปลี่ยนแปลงผ่าน MCP ได้สูงสุด 30 วินาทีต่อคำสั่ง
 - mutation ใช้ optimistic concurrency; revision เก่าจะไม่เขียนทับข้อมูลใหม่เงียบ ๆ
 - ก่อนเขียน ระบบเก็บ snapshot อัตโนมัติสูงสุด 20 รุ่นใน `data/history/`
 
@@ -252,7 +287,7 @@ flowchart LR
 | คำสั่ง | ใช้ทำอะไร |
 |---|---|
 | `npm run dev` | รัน dev server ที่พอร์ต 3100 |
-| `npm test` | รัน regression tests ของ schema, workflow, codegen, lint และ key ผสม |
+| `npm test` | รัน regression tests ของ schema, workflow, shared brain, realtime, security และ codegen |
 | `npm run lint` | ตรวจ ESLint |
 | `npm run build` | สร้าง production build |
 | `npm run mcp:stdio` | รัน MCP transport แบบ stdio |
@@ -270,6 +305,9 @@ flowchart LR
 | Workflow 3D viewer และ animation | `app/workflow-3d/viewer.tsx` |
 | Workflow 3D navigation และ layout mapping | `app/workflow-3d/world.ts` |
 | project store, revision และ snapshot | `app/store.ts` |
+| shared brain types และ summary | `app/brain.ts` |
+| realtime revision watcher | `app/project-realtime.ts` |
+| SSE project events | `app/api/projects/[name]/events/route.ts` |
 | Workflow REST CRUD | `app/api/projects/[name]/workflows/route.ts` |
 | MCP tools | `app/mcp/server.ts` |
 | MCP HTTP transport | `app/mcp/route.ts` |
@@ -281,7 +319,7 @@ flowchart LR
 
 - แอปไม่มีระบบ authentication และตั้งใจให้ใช้ในเครื่องเดียว
 - ห้ามเปิด `/mcp` หรือ `/api` ออก LAN/อินเทอร์เน็ตโดยตรง เพราะผู้ที่เข้าถึงได้สามารถแก้หรือลบ project ได้
-- endpoint MCP ตรวจ `Origin` เพื่อกัน blind CSRF จากเว็บ host อื่น แต่ไม่ใช่การแทน authentication
+- MCP/SSE/REST API รับเฉพาะ loopback host, ตรวจ same-origin และบังคับ JSON media type ในจุดที่รับ JSON เพื่อกัน blind CSRF/DNS rebinding แต่ไม่ใช่การแทน authentication
 - การย้ายเครื่องต้องสำรอง `data/projects.json` หรือใช้คำสั่งสำรองทั้งหมดจาก UI
 
 ## License

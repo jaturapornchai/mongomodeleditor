@@ -11,12 +11,15 @@ import {
   validProjectName,
   type ProjectData,
 } from "../../../store";
+import { httpSecurityError } from "../../../http-security";
 
 export const runtime = "nodejs";
 
 type Ctx = RouteContext<"/api/projects/[name]">;
 
 export async function GET(_req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(_req);
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   const p = await getProject(decodeURIComponent(name));
   if (!p) return Response.json({ error: "ไม่พบ project" }, { status: 404 });
@@ -29,6 +32,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 export async function PUT(req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(req, { requireJson: true });
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   let body: unknown;
   try {
@@ -62,6 +67,8 @@ export async function PUT(req: Request, ctx: Ctx) {
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(req, { requireJson: true });
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   let body: unknown;
   try {
@@ -83,7 +90,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 }
 
-export async function DELETE(_req: Request, ctx: Ctx) {
+export async function DELETE(req: Request, ctx: Ctx) {
+  const securityError = httpSecurityError(req);
+  if (securityError) return securityError;
   const { name } = await ctx.params;
   try {
     await deleteProject(decodeURIComponent(name));

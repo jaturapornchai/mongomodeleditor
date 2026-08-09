@@ -159,6 +159,29 @@ test("MCP index boundary returns machine-coded validation errors", () => {
   assert.match(JSON.stringify(tooWide.error), /\[TOO_MANY_INDEX_FIELDS\]/);
 });
 
+test("MCP shared brain and realtime inputs enforce bounded machine-coded limits", () => {
+  const server = createServer() as unknown as {
+    _registeredTools: Record<string, { inputSchema: { safeParse: (value: unknown) => { success: boolean; error?: unknown } } }>;
+  };
+
+  const wait = server._registeredTools.wait_for_project_change.inputSchema.safeParse({
+    project: "Demo",
+    afterRev: 1,
+    timeoutMs: 30_001,
+  });
+  assert.equal(wait.success, false);
+  assert.match(JSON.stringify(wait.error), /\[WAIT_TIMEOUT_INVALID\]/);
+
+  const memory = server._registeredTools.upsert_brain_entry.inputSchema.safeParse({
+    project: "Demo",
+    kind: "handoff",
+    title: "ส่งต่องาน",
+    content: "x".repeat(8_001),
+  });
+  assert.equal(memory.success, false);
+  assert.match(JSON.stringify(memory.error), /\[BRAIN_CONTENT_TOO_LONG\]/);
+});
+
 test("project lint resolves cross-tab relations and reports the owning diagram", () => {
   const child: GenNode = {
     id: "branch",

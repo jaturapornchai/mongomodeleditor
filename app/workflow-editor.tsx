@@ -671,11 +671,21 @@ export default function WorkflowEditor({
   }, [flush]);
 
   useEffect(() => {
-    const interval = window.setInterval(() => {
+    const refresh = () => {
+      if (revRef.current === 0) return;
       if (!pending.current && status !== "saving" && status !== "conflict") void load(true);
-    }, 2500);
-    return () => window.clearInterval(interval);
-  }, [load, status]);
+    };
+    const events = new EventSource(
+      `/api/projects/${encodeURIComponent(project)}/events?rev=${revRef.current}`,
+    );
+    events.addEventListener("project", refresh);
+    events.addEventListener("deleted", refresh);
+    const interval = window.setInterval(refresh, 15_000);
+    return () => {
+      events.close();
+      window.clearInterval(interval);
+    };
+  }, [load, project, status]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
